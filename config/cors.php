@@ -19,7 +19,12 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['http://localhost:8100'],
+    'allowed_origins' => [
+    'http://localhost:8100',   // ionic serve en la compu
+    'http://localhost',        // app Android (Capacitor con androidScheme http)
+    'https://localhost',       // por si cambias a https
+    'capacitor://localhost',   // iOS (por si acaso)
+    ],
 
     'allowed_origins_patterns' => [],
 

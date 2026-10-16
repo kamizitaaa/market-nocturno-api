@@ -12,6 +12,7 @@ use App\Http\Controllers\ConvocatoriaController;
 use App\Http\Controllers\AcercaController;
 use App\Http\Controllers\ContactoController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\HomeController;
 
 Route::get('/captcha', [AuthController::class, 'captcha']);
 Route::post('/registro', [AuthController::class, 'registro']);
@@ -30,6 +31,10 @@ Route::get('/acerca', [AcercaController::class, 'getInfo']);
 Route::get('/equipo', [AcercaController::class, 'equipoIndex']);
 Route::get('/galeria', [AcercaController::class, 'galeriaIndex']);
 Route::post('/contacto', [ContactoController::class, 'store']);
+Route::get('/home-slides', [HomeController::class, 'index']);
+Route::post('/olvide-contrasena', [AuthController::class, 'olvideContrasena']);
+Route::post('/restablecer-contrasena', [AuthController::class, 'restablecerContrasena']);
+
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
@@ -70,6 +75,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/admin/sesiones', [SessionController::class, 'index']);
         Route::put('/admin/sesiones/{id}/cerrar', [SessionController::class, 'cerrar']);
+    
+        Route::get('/admin/home-slides', [HomeController::class, 'adminIndex']);
+        Route::post('/home-slides', [HomeController::class, 'store']);
+        Route::delete('/home-slides/{id}', [HomeController::class, 'destroy']);
+        Route::put('/home-slides/{id}/toggle', [HomeController::class, 'toggleActivo']);
+        
     });
 
     // Dashboard admin

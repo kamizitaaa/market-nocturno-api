@@ -211,4 +211,74 @@ class AuthController extends Controller
     {
         return response()->json($request->user());
     }
+
+    // ===== RECUPERACIÓN DE CONTRASEÑA (paso 1: solicitar código) =====
+public function olvideContrasena(Request $request)
+{
+    $validator = Validator::make($request->all(), [
+        'email' => 'required|email',
+    ]);
+
+    if ($validator->fails()) {
+        return response()->json(['errors' => $validator->errors()], 422);
+    }
+
+    $user = User::where('email', $request->email)->first();
+
+    // Por seguridad, no revelamos si el correo existe o no
+    if (!$user) {
+        return response()->json(['message' => 'Si el correo existe, se envió un código de recuperación']);
+    }
+
+    $codigo = rand(100000, 999999);
+
+    MfaCode::create([
+        'user_id' => $user->id,
+        'codigo' => $codigo,
+        'expira_en' => now()->addMinutes(15),
+        'usado' => false,
+    ]);
+
+    Mail::raw("Tu código para recuperar tu contraseña es: $codigo\nExpira en 15 minutos.", function ($msg) use ($user) {
+        $msg->to($user->email)->subject('Recuperación de contraseña - Market Nocturno');
+    });
+
+    return response()->json([
+        'message' => 'Si el correo existe, se envió un código de recuperación',
+        'user_id' => $user->id,
+    ]);
+}
+
+    // ===== RECUPERACIÓN DE CONTRASEÑA (paso 2: verificar código y cambiar contraseña) =====
+    public function restablecerContrasena(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'user_id' => 'required|exists:users,id',
+            'codigo' => 'required|string',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $mfa = MfaCode::where('user_id', $request->user_id)
+            ->where('codigo', $request->codigo)
+            ->where('usado', false)
+            ->where('expira_en', '>=', now())
+            ->latest()
+            ->first();
+
+        if (!$mfa) {
+            return response()->json(['message' => 'Código inválido o expirado'], 401);
+        }
+
+        $mfa->update(['usado' => true]);
+
+        $user = User::findOrFail($request->user_id);
+        $user->password = Hash::make($request->password);
+        $user->save();
+
+        return response()->json(['message' => 'Contraseña actualizada correctamente']);
+    }
 }
