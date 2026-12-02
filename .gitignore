@@ -25,3 +25,7 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+# Firebase / Google credentials: never commit
+/storage/app/private/firebase/
+firebase-service-account*.json
+*-firebase-adminsdk-*.json

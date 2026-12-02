@@ -7,9 +7,22 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use App\Models\ConvocatoriaParticipante;
+use App\Models\User;
+use App\Jobs\SendPushNotification;
 
 class ConvocatoriaController extends Controller
 {
+    // Push: tell every emprendedor that a convocatoria is open
+    private function avisarNuevaConvocatoria(Convocatoria $convocatoria): void
+    {
+        SendPushNotification::dispatchAfterResponse(
+            User::where('role', 'emprendedor')->pluck('id')->all(),
+            'Nueva convocatoria',
+            $convocatoria->titulo,
+            ['type' => 'convocatoria_nueva', 'convocatoria_id' => $convocatoria->id]
+        );
+    }
+
     // Listar convocatorias activas (público)
     public function index()
     {
@@ -64,6 +77,10 @@ class ConvocatoriaController extends Controller
             'imagen' => $request->imagen,
             'activa' => $request->activa ?? false,
         ]);
+
+        if ($convocatoria->activa) {
+            $this->avisarNuevaConvocatoria($convocatoria);
+        }
 
         return response()->json([
             'message' => 'Convocatoria creada correctamente',
@@ -133,6 +150,10 @@ class ConvocatoriaController extends Controller
 
         $convocatoria->activa = !$convocatoria->activa;
         $convocatoria->save();
+
+        if ($convocatoria->activa) {
+            $this->avisarNuevaConvocatoria($convocatoria);
+        }
 
         return response()->json([
             'message' => 'Estado actualizado correctamente',

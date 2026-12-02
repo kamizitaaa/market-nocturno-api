@@ -13,11 +13,12 @@ use App\Http\Controllers\AcercaController;
 use App\Http\Controllers\ContactoController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\DeviceTokenController;
 
-Route::get('/captcha', [AuthController::class, 'captcha']);
-Route::post('/registro', [AuthController::class, 'registro']);
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/verificar-mfa', [AuthController::class, 'verificarMfa']);
+Route::get('/captcha', [AuthController::class, 'captcha'])->middleware('throttle:captcha');
+Route::post('/registro', [AuthController::class, 'registro'])->middleware('throttle:register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/verificar-mfa', [AuthController::class, 'verificarMfa'])->middleware('throttle:mfa');
 Route::get('/categorias', [CategoriaController::class, 'index']);
 Route::get('/categorias/{id}', [CategoriaController::class, 'show']);
 Route::get('/emprendimientos', [EmprendimientoController::class, 'index']);
@@ -26,19 +27,23 @@ Route::get('/productos', [ProductoController::class, 'index']);
 Route::get('/productos/{id}', [ProductoController::class, 'show']);
 Route::get('/convocatorias', [ConvocatoriaController::class, 'index']);
 Route::get('/convocatorias/{id}', [ConvocatoriaController::class, 'show']);
-Route::post('/convocatorias/{id}/inscribirse', [ConvocatoriaController::class, 'inscribirse']);
+Route::post('/convocatorias/{id}/inscribirse', [ConvocatoriaController::class, 'inscribirse'])->middleware('throttle:contact');
 Route::get('/acerca', [AcercaController::class, 'getInfo']);
 Route::get('/equipo', [AcercaController::class, 'equipoIndex']);
 Route::get('/galeria', [AcercaController::class, 'galeriaIndex']);
-Route::post('/contacto', [ContactoController::class, 'store']);
+Route::post('/contacto', [ContactoController::class, 'store'])->middleware('throttle:contact');
 Route::get('/home-slides', [HomeController::class, 'index']);
-Route::post('/olvide-contrasena', [AuthController::class, 'olvideContrasena']);
-Route::post('/restablecer-contrasena', [AuthController::class, 'restablecerContrasena']);
+Route::post('/olvide-contrasena', [AuthController::class, 'olvideContrasena'])->middleware('throttle:password-reset');
+Route::post('/restablecer-contrasena', [AuthController::class, 'restablecerContrasena'])->middleware('throttle:password-reset');
 
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    // Push notifications: the app registers / removes its Firebase token
+    Route::post('/dispositivos', [DeviceTokenController::class, 'store']);
+    Route::delete('/dispositivos', [DeviceTokenController::class, 'destroy']);
 
     //Comprobacion que sirve los roles
     //Route::middleware('role:admin,superadmin')->get('/test-admin', function () {

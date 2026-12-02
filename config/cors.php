@@ -19,12 +19,12 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [
-    'http://localhost:8100',   // ionic serve en la compu
-    'http://localhost',        // app Android (Capacitor con androidScheme http)
-    'https://localhost',       // por si cambias a https
-    'capacitor://localhost',   // iOS (por si acaso)
-    ],
+    'allowed_origins' => array_values(array_filter(array_merge([
+        'http://localhost:8100',   // ionic serve en la compu
+        'http://localhost',        // app Android (Capacitor con androidScheme http)
+        'https://localhost',       // app Android (Capacitor con androidScheme https)
+        'capacitor://localhost',   // iOS (por si acaso)
+    ], array_map('trim', explode(',', (string) env('CORS_EXTRA_ORIGINS', '')))))),
 
     'allowed_origins_patterns' => [],
 

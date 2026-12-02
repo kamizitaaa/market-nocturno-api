@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Paste these rules in Firebase Console > Storage > Rules.
+//
+// - Anyone can READ the catalog photos (the catalog is public).
+// - Nobody can WRITE from the app. Only the Laravel backend uploads files,
+//   using the service account, after it checks the Sanctum session and
+//   validates the file (JPG, PNG or WEBP, max 2 MB).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    match /emprendimientos/{file} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /productos/{file} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Everything else is closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

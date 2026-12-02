@@ -21,6 +21,7 @@ class User extends Authenticatable
         'password',
         'role',
         'mfa_enabled',
+        'terminos_aceptados_at',
     ];
 
     protected $hidden = [
@@ -34,6 +35,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'mfa_enabled' => 'boolean',
+            'terminos_aceptados_at' => 'datetime',
         ];
     }
 
@@ -56,6 +58,11 @@ class User extends Authenticatable
     public function sessions()
     {
         return $this->hasMany(UserSession::class);
+    }
+
+    public function deviceTokens()
+    {
+        return $this->hasMany(DeviceToken::class);
     }
 
     public function notificaciones()

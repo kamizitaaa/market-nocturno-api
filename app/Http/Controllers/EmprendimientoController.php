@@ -5,10 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Emprendimiento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\Storage;
+use App\Services\ImageStorage;
 
 class EmprendimientoController extends Controller
 {
+    public function __construct(private ImageStorage $images)
+    {
+    }
+
     // Listar todos (público, cualquiera puede ver el catálogo) — destacados primero
     public function index()
     {
@@ -142,6 +146,12 @@ class EmprendimientoController extends Controller
             return response()->json(['message' => 'No tienes permiso para esta acción'], 403);
         }
 
+        // Borra también las fotos del emprendimiento y de sus productos
+        $this->images->delete($emprendimiento->imagen);
+        foreach ($emprendimiento->productos as $producto) {
+            $this->images->delete($producto->imagen);
+        }
+
         $emprendimiento->delete();
 
         return response()->json(['message' => 'Emprendimiento eliminado correctamente']);
@@ -173,21 +183,17 @@ class EmprendimientoController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'imagen' => 'required|image|mimes:jpg,jpeg,png,webp|max:4096',
+            'imagen' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
-        // Borra la imagen anterior si existía
-        if ($emprendimiento->imagen) {
-            $rutaAnterior = str_replace('/storage/', '', parse_url($emprendimiento->imagen, PHP_URL_PATH));
-            Storage::disk('public')->delete($rutaAnterior);
-        }
+        // Borra la imagen anterior si existía (Firebase o disco local)
+        $this->images->delete($emprendimiento->imagen);
 
-        $ruta = $request->file('imagen')->store('emprendimientos', 'public');
-        $url = asset('storage/' . $ruta);
+        $url = $this->images->store($request->file('imagen'), 'emprendimientos');
 
         $emprendimiento->imagen = $url;
         $emprendimiento->save();

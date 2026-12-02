@@ -6,10 +6,14 @@ use App\Models\Producto;
 use App\Models\Emprendimiento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\Storage;
+use App\Services\ImageStorage;
 
 class ProductoController extends Controller
 {
+    public function __construct(private ImageStorage $images)
+    {
+    }
+
     // Listar todos los productos (público) — con filtro opcional por emprendimiento
     public function index(Request $request)
     {
@@ -126,6 +130,8 @@ class ProductoController extends Controller
             return response()->json(['message' => 'No tienes permiso para esta acción'], 403);
         }
 
+        $this->images->delete($producto->imagen);
+
         $producto->delete();
 
         return response()->json(['message' => 'Producto eliminado correctamente']);
@@ -147,21 +153,17 @@ class ProductoController extends Controller
     }
 
     $validator = Validator::make($request->all(), [
-        'imagen' => 'required|image|mimes:jpg,jpeg,png,webp|max:4096',
+        'imagen' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048',
     ]);
 
     if ($validator->fails()) {
         return response()->json(['errors' => $validator->errors()], 422);
     }
 
-    // Borra la imagen anterior si existía
-    if ($producto->imagen) {
-        $rutaAnterior = str_replace('/storage/', '', parse_url($producto->imagen, PHP_URL_PATH));
-        Storage::disk('public')->delete($rutaAnterior);
-    }
+    // Borra la imagen anterior si existía (Firebase o disco local)
+    $this->images->delete($producto->imagen);
 
-    $ruta = $request->file('imagen')->store('productos', 'public');
-    $url = asset('storage/' . $ruta);
+    $url = $this->images->store($request->file('imagen'), 'productos');
 
     $producto->imagen = $url;
     $producto->save();

@@ -16,8 +16,8 @@ class AuthController extends Controller
     // ===== CAPTCHA MATEMÁTICO =====
     public function captcha(Request $request)
     {
-        $a = rand(1, 9);
-        $b = rand(1, 9);
+        $a = random_int(1, 9);
+        $b = random_int(1, 9);
 
         $token = Crypt::encryptString(json_encode([
             'respuesta' => $a * $b,
@@ -41,6 +41,9 @@ class AuthController extends Controller
             'telefono' => 'required|string|max:20',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
+            'acepta_terminos' => 'accepted',
+        ], [
+            'acepta_terminos.accepted' => 'Debes aceptar los Términos y Condiciones y el Aviso de Privacidad',
         ]);
 
         if ($validator->fails()) {
@@ -55,6 +58,7 @@ class AuthController extends Controller
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'role' => 'cliente',
+            'terminos_aceptados_at' => now(),
         ]);
 
         return response()->json([
@@ -124,7 +128,7 @@ class AuthController extends Controller
         }
 
         // Si SÍ tiene MFA activado, seguimos el flujo normal: generar y enviar código
-        $codigo = rand(100000, 999999);
+        $codigo = random_int(100000, 999999);
 
         MfaCode::create([
             'user_id' => $user->id,
@@ -195,13 +199,12 @@ class AuthController extends Controller
     // ===== LOGOUT =====
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $token = $request->user()->currentAccessToken();
 
-        // Marcar sesión como inactiva
-        UserSession::where('user_id', $request->user()->id)
-            ->where('activa', true)
-            ->latest()
-            ->first()?->update(['activa' => false]);
+        // Mark the session of this token as closed in the session log
+        UserSession::where('token_id', $token->id)->update(['activa' => false]);
+
+        $token->delete();
 
         return response()->json(['message' => 'Sesión cerrada']);
     }
@@ -213,47 +216,42 @@ class AuthController extends Controller
     }
 
     // ===== RECUPERACIÓN DE CONTRASEÑA (paso 1: solicitar código) =====
-public function olvideContrasena(Request $request)
-{
-    $validator = Validator::make($request->all(), [
-        'email' => 'required|email',
-    ]);
+    public function olvideContrasena(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+        ]);
 
-    if ($validator->fails()) {
-        return response()->json(['errors' => $validator->errors()], 422);
-    }
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
 
-    $user = User::where('email', $request->email)->first();
+        $user = User::where('email', $request->email)->first();
 
-    // Por seguridad, no revelamos si el correo existe o no
-    if (!$user) {
+        if ($user) {
+            $codigo = random_int(100000, 999999);
+
+            MfaCode::create([
+                'user_id' => $user->id,
+                'codigo' => $codigo,
+                'expira_en' => now()->addMinutes(15),
+                'usado' => false,
+            ]);
+
+            Mail::raw("Tu código para recuperar tu contraseña es: $codigo\nExpira en 15 minutos.", function ($msg) use ($user) {
+                $msg->to($user->email)->subject('Recuperación de contraseña - Market Nocturno');
+            });
+        }
+
+        // Same answer whether the email exists or not
         return response()->json(['message' => 'Si el correo existe, se envió un código de recuperación']);
     }
-
-    $codigo = rand(100000, 999999);
-
-    MfaCode::create([
-        'user_id' => $user->id,
-        'codigo' => $codigo,
-        'expira_en' => now()->addMinutes(15),
-        'usado' => false,
-    ]);
-
-    Mail::raw("Tu código para recuperar tu contraseña es: $codigo\nExpira en 15 minutos.", function ($msg) use ($user) {
-        $msg->to($user->email)->subject('Recuperación de contraseña - Market Nocturno');
-    });
-
-    return response()->json([
-        'message' => 'Si el correo existe, se envió un código de recuperación',
-        'user_id' => $user->id,
-    ]);
-}
 
     // ===== RECUPERACIÓN DE CONTRASEÑA (paso 2: verificar código y cambiar contraseña) =====
     public function restablecerContrasena(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'user_id' => 'required|exists:users,id',
+            'email' => 'required|email',
             'codigo' => 'required|string',
             'password' => 'required|string|min:8|confirmed',
         ]);
@@ -262,22 +260,30 @@ public function olvideContrasena(Request $request)
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
-        $mfa = MfaCode::where('user_id', $request->user_id)
-            ->where('codigo', $request->codigo)
-            ->where('usado', false)
-            ->where('expira_en', '>=', now())
-            ->latest()
-            ->first();
+        $user = User::where('email', $request->email)->first();
 
-        if (!$mfa) {
+        $mfa = $user
+            ? MfaCode::where('user_id', $user->id)
+                ->where('codigo', $request->codigo)
+                ->where('usado', false)
+                ->where('expira_en', '>=', now())
+                ->latest()
+                ->first()
+            : null;
+
+        // Same error for "email not found" and "wrong code"
+        if (!$user || !$mfa) {
             return response()->json(['message' => 'Código inválido o expirado'], 401);
         }
 
         $mfa->update(['usado' => true]);
 
-        $user = User::findOrFail($request->user_id);
         $user->password = Hash::make($request->password);
         $user->save();
+
+        // Close every open session: if someone else had the old password, they are out
+        $user->tokens()->delete();
+        UserSession::where('user_id', $user->id)->update(['activa' => false]);
 
         return response()->json(['message' => 'Contraseña actualizada correctamente']);
     }

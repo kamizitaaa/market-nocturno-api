@@ -6,6 +6,8 @@ use App\Models\Pedido;
 use App\Models\PedidoEmprendimiento;
 use App\Models\PedidoItem;
 use App\Models\Carrito;
+use App\Models\Emprendimiento;
+use App\Jobs\SendPushNotification;
 use Illuminate\Http\Request;
 
 class PedidoController extends Controller
@@ -52,6 +54,22 @@ class PedidoController extends Controller
 
         $pedido->load('subPedidos.emprendimiento', 'subPedidos.items.producto');
 
+        // Push: confirmation for the client, new order for each emprendedor
+        SendPushNotification::dispatchAfterResponse(
+            [$request->user()->id],
+            'Pedido confirmado',
+            'Tu pedido se envió a los emprendedores. Te avisaremos cuando esté listo.',
+            ['type' => 'pedido_confirmado', 'pedido_id' => $pedido->id]
+        );
+
+        $duenosIds = Emprendimiento::whereIn('id', $itemsPorEmprendimiento->keys())->pluck('user_id')->all();
+        SendPushNotification::dispatchAfterResponse(
+            $duenosIds,
+            'Pedido nuevo',
+            'Recibiste un pedido nuevo. Revísalo en tu emprendimiento.',
+            ['type' => 'pedido_nuevo', 'pedido_id' => $pedido->id]
+        );
+
         return response()->json([
             'message' => 'Pedido confirmado correctamente',
             'pedido' => $pedido
@@ -95,8 +113,21 @@ class PedidoController extends Controller
             return response()->json(['message' => 'No tienes permiso para esta acción'], 403);
         }
 
+        $yaCancelado = $subPedido->estado === 'cancelado';
+
         $subPedido->estado = 'cancelado';
         $subPedido->save();
+
+        // Push: tell the emprendedor (only the first time)
+        if (!$yaCancelado) {
+            $subPedido->load('emprendimiento');
+            SendPushNotification::dispatchAfterResponse(
+                [$subPedido->emprendimiento->user_id],
+                'Pedido cancelado',
+                'Un cliente canceló su pedido en ' . $subPedido->emprendimiento->nombre . '.',
+                ['type' => 'pedido_cancelado_cliente', 'sub_pedido_id' => $subPedido->id]
+            );
+        }
 
         return response()->json(['message' => 'Pedido cancelado correctamente', 'sub_pedido' => $subPedido]);
     }
@@ -118,8 +149,29 @@ class PedidoController extends Controller
             'estado' => 'required|in:pendiente,listo_para_entregar,entregado,cancelado',
         ]);
 
+        $estadoAnterior = $subPedido->estado;
+
         $subPedido->estado = $request->estado;
         $subPedido->save();
+
+        // Push: tell the client when the order is ready, delivered or cancelled
+        $mensajes = [
+            'listo_para_entregar' => ['Tu pedido está listo', 'Ya puedes recogerlo en {nombre}.'],
+            'entregado' => ['Pedido entregado', 'Tu pedido de {nombre} fue entregado. ¡Gracias!'],
+            'cancelado' => ['Pedido cancelado', '{nombre} canceló tu pedido.'],
+        ];
+
+        if ($estadoAnterior !== $request->estado && isset($mensajes[$request->estado])) {
+            $subPedido->load('pedido');
+            [$titulo, $texto] = $mensajes[$request->estado];
+
+            SendPushNotification::dispatchAfterResponse(
+                [$subPedido->pedido->cliente_id],
+                $titulo,
+                str_replace('{nombre}', $subPedido->emprendimiento->nombre, $texto),
+                ['type' => 'pedido_' . $request->estado, 'sub_pedido_id' => $subPedido->id]
+            );
+        }
 
         return response()->json(['message' => 'Estado actualizado correctamente', 'sub_pedido' => $subPedido]);
     }
